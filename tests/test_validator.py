@@ -7,6 +7,7 @@ import math
 import os
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from draftsman.blueprintable import Blueprint
 from draftsman.constants import Direction
@@ -1545,6 +1546,45 @@ class Validator(unittest.TestCase):
         self.assertIsNone(short.passed)
         self.assertEqual(len(short.windows), 2)
         self.assertAlmostEqual(short.rate("iron-plate"), 1.25, delta=0.03 * 1.25)
+
+
+class Hold(unittest.TestCase):
+    """Which windows pass a flow case, on a server that replays rates."""
+
+    def run_rates(self, rates, settle):
+        replay = iter(rates)
+
+        class Server:
+            def call(self, name, *args):
+                return {"ticks": 6000, "counts": {"pack": next(replay) * 100}} if name == "flow_read" else {}
+
+        report = Report("2.1")
+        flow = Flow("factory", [], [], {"pack": 0.5}, at_least=True, settle=settle)
+        with mock.patch("validator.flow._wait_ticks"), mock.patch("validator.flow.encode", return_value=""):
+            [got] = run_flow_tests(Server(), {}, [flow], {}, report)
+        return got.passed, len(got.windows), report
+
+    def test_a_burst_does_not_pass(self):
+        # Utility science at 0.5/s on the bus, as measured: it settles at 0.478.
+        passed, windows, report = self.run_rates([0.441, 0.409, 0.404, 0.407, 0.432, 0.499, 0.467, 0.476], settle=8)
+        self.assertEqual((passed, windows), (None, 8))
+        self.assertIn("0.476/s, expected at least 0.5/s", report.errors[0])
+        self.assertIn("after 8 windows", report.errors[0])
+
+    def test_a_rate_that_holds_for_a_second_window_passes(self):
+        self.assertEqual(self.run_rates([0.5, 0.5], settle=4)[:2], (1, 2))
+        passed, windows, report = self.run_rates([0.4, 0.5, 0.5], settle=4)
+        self.assertEqual((passed, windows, report.errors), (2, 3, []))
+
+    def test_a_rate_reached_in_the_last_window_gets_one_more_to_hold(self):
+        self.assertEqual(self.run_rates([0.4, 0.5, 0.5], settle=2)[:2], (2, 3))
+        passed, windows, report = self.run_rates([0.4, 0.5, 0.4], settle=2)
+        self.assertEqual((passed, windows), (None, 3))
+        self.assertIn("after 3 windows", report.errors[0])
+
+    def test_a_case_of_one_window_passes_on_it(self):
+        self.assertEqual(self.run_rates([0.5], settle=1)[:2], (1, 1))
+        self.assertEqual(self.run_rates([0.4], settle=1)[:2], (None, 1))
 
 
 @unittest.skipUnless(locate() or os.environ.get("GHOSTWRITER_REQUIRE_FACTORIO"),
