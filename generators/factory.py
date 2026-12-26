@@ -69,7 +69,8 @@ MADE_FILL = 0.95
 SURPLUS_LEVEL = 0.5  # flow tests: a left-over fluid's outlet keeps its line half full
 # Flow tests measure up to this many windows: belts fill only as fast as each
 # row's 5% slack allows, and upstream users take more until theirs are full.
-SETTLE = 4
+# Utility science at 0.5/s on the bus took 6 (NOTES.md); a rate has to hold (validator.flow).
+SETTLE = 8
 GATE_HEIGHT = 6  # rows a cracking gate takes north of its block
 GATE_LEVEL = 1000  # units in the gate's tank above which cracking runs
 # Rows between pumps on a fluid line. A pipe segment over 320 tiles stops (NOTES.md);
@@ -92,6 +93,9 @@ class Port:
     lines: dict = field(default_factory=dict)  # name -> Line (outputs and fluids)
     feeds: dict = field(default_factory=dict)  # "in": lane -> the Line feeding it
     outs: list = field(default_factory=list)  # "out": the Line it joins, or two (split by a splitter)
+    # "out" to two lines, on the bus: the splitter output ("left": the first) served first.
+    # Compact shares the lines' users again, for an even split (shelves.localize).
+    prefer: str = "none"
 
     def all_lines(self) -> list:
         return list({id(ln): ln for ln in [*self.feeds.values(), *self.lines.values(), *self.outs]}.values())
@@ -288,7 +292,9 @@ def _supply(name, uses, makers, rows) -> list[list]:
     """The rows' output ports for each line: shared out in proportion to each line's
     demand, in order up the bus, so a port feeds one line or, at a boundary, two
     (through a splitter as it leaves its row). A port that also carries leftovers
-    (behind a filter splitter) isn't split: it goes to the line it mostly feeds."""
+    (behind a filter splitter) isn't split: it goes to the line it mostly feeds.
+    A splitter guarantees each line half. On the bus a line meant to get over three quarters goes
+    first instead: half would leave it shorter than going first can leave the other."""
     ports_per_row = Counter(r for r, _ in makers)
     outs = [(p, rows[r].flow.expect[name] / ports_per_row[r]) for r, p in makers]
     demand = [sum(d for _, _, d in use) for use in uses]
@@ -307,6 +313,9 @@ def _supply(name, uses, makers, rows) -> list[list]:
                 j += 1
         if len(fed) > 2 or (p.filter and len(fed) > 1):
             fed = [max(fed, key=lambda jt: jt[1])]
+        if len(fed) == 2:
+            share = fed[0][1] / (fed[0][1] + fed[1][1])
+            p.prefer = "left" if share > 0.75 else "right" if share < 0.25 else "none"
         for k, _ in fed:
             if p not in shares[k]:
                 shares[k].append(p)
@@ -668,7 +677,7 @@ def _build(p):
                 y -= 1
             elif len(port.outs) == 2:  # shared by two lines: split as it leaves, each half to one
                 if job.part == 0:
-                    canvas.put(splitter, port.x, y, owner, width=2, direction=N)
+                    canvas.put(splitter, port.x, y, owner, width=2, direction=N, output_priority=port.prefer)
                     canvas.nofeed.add((port.x + 1, y + 1))
                 y -= 1
             for yy in range(y, r, -1):
