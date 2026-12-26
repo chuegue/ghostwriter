@@ -84,8 +84,9 @@ class Flow:
     productivity: dict[str, float] = field(default_factory=dict)  # recipe -> the force's research bonus for it
     prime: dict[str, dict[str, float]] = field(default_factory=dict)  # recipe -> fluid -> units put once
     # into each machine making it at the start, as a player primes a loop (coal liquefaction's heavy oil)
-    # Windows to measure in all, stopping at the first that passes: a big factory
-    # fills its belts slowly, with only its rows' slack to spare.
+    # Windows a case has to reach its rate in: a big factory fills its belts slowly, with only
+    # its rows' slack to spare. Past 1, the next window must meet it too (one more, after the
+    # last), as belts emptying what they stored can reach a rate the build doesn't hold.
     settle: int = 1
     tolerances: dict[str, float] = field(default_factory=dict)  # per item, in place of tolerance (random results)
 
@@ -96,7 +97,7 @@ class Measured:
     name: str
     windows: list[dict[str, float]] = field(default_factory=list)  # per window: item or fluid -> per second
     stalled: dict[str, int] = field(default_factory=dict)  # at the end: "entity: status" -> how many
-    passed: int | None = None  # the window (from 1) that met expect, or None
+    passed: int | None = None  # the window (from 1) that met expect and held it, or None
     power: dict[str, float] = field(default_factory=dict)  # last window: entity type -> average electric W
     error: str = ""  # the case couldn't run
 
@@ -144,7 +145,10 @@ def run_flow_tests(server: Server, data: dict, flows: list[Flow], ids: dict[str,
                 "prime": flow.prime or None,
             })))
             _wait_ticks(server, int(flow.warmup * 60), timeout=_timeout(flow.warmup))
-            for window in range(flow.settle):
+            met = False  # whether the window before met expect
+            for window in range(flow.settle + 1):
+                if window == flow.settle and not met:
+                    break
                 _ok(server.call("flow_count"))
                 _wait_ticks(server, int(flow.window * 60), timeout=_timeout(flow.window))
                 got = server.call("flow_read")
@@ -154,14 +158,15 @@ def run_flow_tests(server: Server, data: dict, flows: list[Flow], ids: dict[str,
                 result.power = {name: j / (got["ticks"] / 60) for name, j in energy.items()}
                 result.stalled = got.get("stalled") if isinstance(got.get("stalled"), dict) else {}
                 errors = _shortfalls(flow, got)
-                if not errors:
-                    result.passed = window + 1
-                    if window:
-                        report.warnings.append(f"flow '{flow.name}': reached its rate in window {window + 1} "
+                if not errors and (met or flow.settle == 1):
+                    result.passed = window if met else 1
+                    if result.passed > 1:
+                        report.warnings.append(f"flow '{flow.name}': reached its rate in window {result.passed} "
                                                f"of {flow.settle}")
                     break
+                met = not errors
             if flow.settle > 1 and errors:
-                errors = [f"{e} (after {flow.settle} windows)" for e in errors]
+                errors = [f"{e} (after {len(result.windows)} windows)" for e in errors]
             report.errors += errors
         finally:
             server.call("flow_teardown")

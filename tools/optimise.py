@@ -44,7 +44,7 @@ class Trial:
     params: dict
     passed: bool
     rates: dict[str, float] = field(default_factory=dict)  # per second, the last window measured
-    windows: int = 0  # how many were measured
+    windows: int = 0  # the one that passed, or how many were measured
     stalled: dict[str, int] = field(default_factory=dict)
     error: str = ""  # the build refused, or the test couldn't run
     counts: dict[str, int] = field(default_factory=dict)  # flights: deaths over all of them (by_size)
@@ -109,7 +109,7 @@ class GameEvaluator:
         measured = run_flow_tests(self.server, bp.to_dict(), flows, ids, report)
         first = measured[0] if measured else None
         return Trial(params, report.ok, dict(first.windows[-1]) if first and first.windows else {},
-                     len(first.windows) if first else 0, first.stalled if first else {},
+                     (first.passed or len(first.windows)) if first else 0, first.stalled if first else {},
                      "; ".join(report.errors) if not report.ok else "")
 
 
