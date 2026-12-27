@@ -14,6 +14,7 @@ import unittest
 import warnings
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from draftsman.blueprintable import Blueprint, BlueprintBook, DeconstructionPlanner, UpgradePlanner
@@ -2101,7 +2102,6 @@ class Factory(unittest.TestCase):
         # and belts, so all three are. Each search after the first has at least a quarter of the
         # steps, and only looks for layouts smaller than the smallest so far (beat).
         import math
-        from types import SimpleNamespace
         from unittest import mock
 
         from tools import compact
@@ -2147,6 +2147,35 @@ class Factory(unittest.TestCase):
             warnings.simplefilter("ignore")
             factory.build(item="plastic-bar", rate=3, oil=1, layout="bus")
         self.assertIn("oil: basic-oil-processing", err.getvalue())
+
+    def test_a_split_port_prefers_a_line_that_needs_over_three_quarters_of_it(self):
+        # A plain splitter guarantees a line only half: utility science at 0.5/s settled at 0.478/s,
+        # its advanced circuits short of the cable a split row gave a line that needed 0.5/s of it.
+        p = factory.rows_and_lines("utility-science-pack", 0.5, oil=1)
+        split = [q for r in p["rows"] for q in r.ports if len(q.outs) == 2]
+        self.assertEqual([(q.name, q.prefer) for q in split], [("copper-cable", "right")] * 2)
+
+        def prefer(*demand):
+            row = SimpleNamespace(flow=SimpleNamespace(expect={"x": 10.0}))
+            port = factory.Port("out", 0, 0, name="x")
+            factory._supply("x", [[(None, (), d)] for d in demand], [(0, port)], [row])
+            return port.prefer
+
+        self.assertEqual([prefer(8, 2), prefer(7, 3), prefer(5, 5), prefer(3, 7), prefer(2, 8)],
+                         ["left", "none", "none", "none", "right"])
+
+    def test_a_split_port_on_the_bus_serves_the_line_it_prefers_first(self):
+        _, p, bp = factory_built(item="utility-science-pack", rate=0.5, oil=1)
+        at = {(e["position"]["x"], e["position"]["y"]): e for e in bp["entities"]}
+        split = [(job, job.port) for job in p["jobs"] if job.kind == "return" and len(job.port.outs) == 2]
+        self.assertEqual([job.part for job, _ in split], [0, 1] * 2)
+        for job, port in split:
+            splitter = next(e for (x, y), e in at.items() if e["name"] == "splitter" and "filter" not in e
+                            and "output_priority" in e and x - 1 == port.x and port.y - 2 < y < port.y)
+            self.assertEqual(splitter["output_priority"], "right")
+            # Each part's belt turns west to its own line: the right output's to the second.
+            turn = at[(port.x + job.part + 0.5, job.rows[0] + 0.5)]
+            self.assertEqual((turn["name"], turn["direction"]), ("transport-belt", 12))
 
     def test_chosen_oil_plan_is_no_larger_built(self):
         # The milp's tile estimate leaves out the factory's water and gate lines: check the
