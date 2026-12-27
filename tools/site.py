@@ -79,7 +79,7 @@ def _node(path: Path, library: Path) -> dict:
         entities = body.get("entities", [])
         node["entities"] = dict(Counter(e["name"] for e in entities).most_common())
         node["wires"] = len(body.get("wires", []))
-        node["preview"] = _preview(data)
+        node["preview"] = preview(data)
         tests = tests_path(path)
         if tests.is_file():
             # CI runs these in the game before publishing, so a published page
@@ -96,7 +96,7 @@ def _node(path: Path, library: Path) -> dict:
     return node
 
 
-def _preview(data: dict) -> dict:
+def preview(data: dict) -> dict:
     """Footprints (collision boxes from Draftsman, 1x1 fallback) and circuit wires."""
     body = data["blueprint"]
     raw = body.get("entities", [])

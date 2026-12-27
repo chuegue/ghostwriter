@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostwriter-token" content="GHOSTWRITER_TOKEN">
+<title>Ghostwriter</title>
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#20242a);--ink:light-dark(#16202c,#f1f4f7);--soft:light-dark(#52606e,#b0bbc6);
+  --line:light-dark(#d3dae1,#3d4650);--bad:light-dark(#a61b1b,#ff9d94);--field:light-dark(#1d5fa8,#154578);
+  --deep:#0d2f57;--go:#ffd23f;--go-ink:#1b1600}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;display:flex;flex-direction:column}
+button,select,input{font:inherit;color:inherit}
+button{min-height:44px;cursor:pointer}
+button:disabled{cursor:default;opacity:.5}
+:focus-visible{outline:3px solid var(--go);outline-offset:2px;box-shadow:0 0 0 5px var(--field)}
+header{padding:10px 20px;border-bottom:1px solid var(--line)}
+h1{font-size:22px;line-height:1.1;margin:0}
+h2{font-size:18px;margin:0}
+main{flex:1;display:grid;grid-template-columns:minmax(0,390px) minmax(0,1fr)}
+.controls{padding:20px;display:flex;flex-direction:column;gap:20px;overflow-y:auto}
+label,legend{font-weight:600;display:block;margin-bottom:6px;padding:0}
+fieldset{border:0;margin:0;padding:0;display:grid;gap:10px}
+fieldset label{display:grid;grid-template-columns:8.5em minmax(0,1fr);align-items:center;margin:0;font-weight:400}
+select,input:not([type=range]){width:100%;min-height:44px;border:1px solid var(--line);border-radius:4px;background:var(--bg);padding:0 10px}
+.rate{display:flex;align-items:center;gap:10px}
+.rate input{width:5.2em;min-height:56px;font-size:32px;font-weight:700}
+input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--field)}
+.hint{margin:0;font-size:14px;color:var(--soft)}
+.bad{margin:0;color:var(--bad);font-weight:600;overflow-wrap:anywhere}
+.totals{display:flex;gap:28px;margin:0}
+.totals div{display:flex;flex-direction:column-reverse}
+.totals dd{margin:0;font-size:28px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.totals dt{font-size:14px;color:var(--soft)}
+.waiting{opacity:.45}
+ul{list-style:none;margin:6px 0 0;padding:0}
+li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;padding:3px 0;font-variant-numeric:tabular-nums}
+li i{grid-column:1/-1;height:4px;background:var(--field);border-radius:2px;min-width:4px}
+.go{background:var(--go);color:var(--go-ink);border:0;border-radius:4px;font-weight:700;font-size:18px;min-height:52px;padding:0 20px}
+.field{background:var(--field);color:#fff;display:flex;flex-direction:column;min-height:420px}
+.stage{flex:1;position:relative;overflow:hidden;min-height:320px;touch-action:none;cursor:grab}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.stale canvas{opacity:.35}
+.note{position:absolute;inset:auto 0 24px;margin:auto;width:max-content;max-width:86%;background:var(--deep);padding:10px 16px;border-radius:4px;font-weight:600;text-align:center;overflow-wrap:anywhere}
+.zoom{position:absolute;top:14px;right:14px;display:flex;gap:6px}
+.zoom button{min-width:44px;background:var(--deep);color:#fff;border:0;border-radius:4px;font-weight:700;padding:0 12px}
+.result{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px;padding:16px 20px;background:var(--deep)}
+.result p{margin:0;flex:1 1 260px}
+.result b{display:block;font-size:20px;line-height:1.2}
+[hidden]{display:none!important}
+@media(min-width:821px){main{min-height:0;grid-template-rows:minmax(0,1fr)}.field,.stage{min-height:0}}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr)}.field{min-height:78vh}}
+</style>
+</head>
+<body>
+<header><h1>Ghostwriter</h1></header>
+<main>
+  <section class="controls" aria-label="What to build">
+    <div>
+      <label for="item">I want</label>
+      <input id="item" list="items" autocomplete="off" spellcheck="false" value="Electronic circuit">
+      <datalist id="items"></datalist>
+    </div>
+    <div>
+      <label for="rate">How many per second</label>
+      <div class="rate"><input type="number" id="rate" min="0.001" step="any" value="10"><span>per second</span></div>
+      <input type="range" id="slide" min="-1" max="2" step="0.01" value="1" aria-label="How many per second, as a slider">
+      <p class="hint" id="jump"></p>
+    </div>
+    <fieldset>
+      <legend>What you have in your game</legend>
+      <label>Best machine <select id="machine">
+        <option value="electromagnetic-plant">Electromagnetic plant</option>
+        <option value="assembling-machine-3">Assembling machine 3</option>
+        <option value="assembling-machine-2">Assembling machine 2</option>
+        <option value="assembling-machine-1">Assembling machine 1</option></select></label>
+      <label>Belt <select id="belt">
+        <option value="turbo-transport-belt">Turbo (green)</option>
+        <option value="express-transport-belt">Express (blue)</option>
+        <option value="fast-transport-belt">Fast (red)</option>
+        <option value="transport-belt">Basic (yellow)</option></select></label>
+      <label>Inserter research <select id="research">
+        <option value="inserter-capacity-bonus=7">Capacity bonus 7</option>
+        <option value="inserter-capacity-bonus=2">Capacity bonus 2 to 6</option>
+        <option value="">None, or bonus 1</option></select></label>
+    </fieldset>
+    <p class="bad" id="bad" role="alert" hidden></p>
+    <button class="go" id="build">Build it</button>
+    <div id="plan">
+      <dl class="totals">
+        <div><dd id="machines">–</dd><dt>machines, estimated</dt></div>
+        <div><dd id="power">–</dd><dt>power, estimated</dt></div>
+      </dl>
+      <h2 style="margin-top:20px">Machines for each step</h2><ul id="steps"></ul>
+      <h2 style="margin-top:20px">What you feed it, per second</h2><ul id="inputs"></ul>
+    </div>
+  </section>
+  <section class="field" id="field" aria-label="Layout">
+    <div class="stage" id="stage"><canvas id="canvas" role="img" aria-label="No layout yet"></canvas>
+      <p class="note" id="note" role="status">Pick an item and a rate, then build it to see the layout.</p>
+      <div class="zoom"><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button id="fit">Fit</button></div>
+    </div>
+    <div class="result" id="result" hidden><p><b id="made"></b><span id="size"></span></p><button class="go" id="copy">Copy blueprint</button></div>
+  </section>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+const nice = s => s.replace(/-/g, " ").replace(/^./, c => c.toUpperCase());
+const slug = s => s.trim().toLowerCase().replace(/\s+/g, "-");
+const num = n => n.toLocaleString("en", {maximumSignificantDigits: 4});
+const watts = w => w >= 1e6 ? num(w / 1e6) + " MW" : num(w / 1e3) + " kW";
+const total = (steps, key) => steps.reduce((t, s) => t + s[key], 0);
+const PAINT = {belt: "#ffd23f", machine: "#ffffff", inserter: "#7fe0b0", power: "#9cc4ef", other: "#9fd4ff", storage: "#d6b98c", combinator: "#c9b6ff", rail: "#c5d0da"};
+const token = document.querySelector("meta[name=ghostwriter-token]").content, client = String(Math.random());
+const canvas = $("canvas"), stage = $("stage"), rate = $("rate");
+let known = new Set(), asked = 0, built = null, job = null, view = null, drag = null;
+
+const params = () => ({item: slug($("item").value), rate: rate.valueAsNumber, machine: $("machine").value,
+                       belt: $("belt").value, research: $("research").value});
+const key = p => JSON.stringify(p);
+
+async function call(path, body) {
+  let r;
+  try {
+    r = await fetch(path, body && {method: "POST", body: JSON.stringify(body), headers: {"x-ghostwriter-token": token}});
+  } catch { throw new Error("Ghostwriter isn't answering. Check that the service is still running."); }
+  const answer = await r.json().catch(() => ({}));
+  if (r.ok) return answer;
+  const e = new Error(r.status === 403 ? "Ghostwriter was restarted. Reload this page." : answer.error || `Ghostwriter answered ${r.status}.`);
+  e.status = r.status;
+  throw e;
+}
+
+function problem(p) {
+  if (!known.has(p.item)) return "Pick an item from the list.";
+  if (!(p.rate > 0)) return "Set how many you want per second.";
+}
+function rows(el, list, bars) {
+  const top = Math.max(...list.map(x => x[1]));
+  el.replaceChildren(...list.map(([name, n]) => {
+    const li = document.createElement("li"), a = document.createElement("span"), b = document.createElement("b");
+    a.textContent = nice(name); b.textContent = num(n); li.append(a, b);
+    if (bars) { const i = document.createElement("i"); i.style.width = 100 * n / top + "%"; li.append(i); }
+    return li;
+  }));
+}
+function refuse(text) {
+  $("bad").textContent = text || ""; $("bad").hidden = !text;
+  $("plan").hidden = !!text; if (text) $("jump").textContent = "";
+  if (!job) $("build").disabled = !!text;
+}
+async function estimate() {
+  const p = params(), mine = ++asked;
+  stale();
+  const wrong = problem(p);
+  refuse(wrong);
+  if (wrong) return;
+  $("plan").classList.add("waiting");
+  try {
+    const e = await call("/api/estimate", {params: p, client});
+    if (mine !== asked) return;
+    refuse();
+    $("machines").textContent = num(total(e.steps, "machines")); $("power").textContent = watts(e.watts);
+    $("jump").textContent = e.next ? `The same machines cover up to ${num(e.next.rate)} per second. Past that, you need more for ${nice(e.next.item).toLowerCase()}.` : "";
+    rows($("steps"), e.steps.map(s => [s.item, s.machines]).reverse(), true);
+    rows($("inputs"), Object.entries(e.inputs).sort((a, b) => b[1] - a[1]));
+  } catch (e) {
+    if (mine !== asked || e.status === 409) return;
+    refuse(e.message);
+  }
+  $("plan").classList.remove("waiting");
+}
+
+function say(text) { $("note").textContent = text || ""; $("note").hidden = !text; }
+function stale() {
+  const old = !!built && built.key !== key(params());
+  $("field").classList.toggle("stale", old);
+  if (!job && built) say(old ? `This drawing is ${built.name}. Build again to see your change.` : "");
+}
+async function build() {
+  if (job) {
+    $("build").disabled = true;
+    // Finished or not, the loop below sees how it ended.
+    if (job.id) await call(`/api/jobs/${job.id}/cancel`, {}).catch(() => {});
+    return;
+  }
+  const p = params(), name = `${nice(p.item).toLowerCase()} at ${num(p.rate)} per second`, start = Date.now();
+  if (problem(p)) return refuse(problem(p));
+  job = {}; $("build").disabled = true;
+  const tick = () => say(`Laying out ${name}. ${Math.round((Date.now() - start) / 1000)} s so far; big factories take a minute or more.`);
+  tick();
+  if (innerWidth <= 820) $("field").scrollIntoView();
+  let ended;
+  try {
+    job.id = (await call("/api/build", {generator: "factory", params: p})).job;
+    $("build").textContent = "Stop building"; $("build").disabled = false;
+    let j;
+    while (["queued", "running"].includes((j = await call(`/api/jobs/${job.id}`)).state)) {
+      tick();
+      await new Promise(done => setTimeout(done, 400));
+    }
+    if (j.state === "done") show(j.result, p, name);
+    else ended = j.state === "failed" ? `Can't build ${name}: ${j.error}` : `Stopped building ${name}.`;
+  } catch (e) { ended = e.message; }
+  job = null; $("build").textContent = "Build it"; $("build").disabled = !$("bad").hidden;
+  stale();
+  if (ended) say(ended);
+}
+function show(r, p, name) {
+  const s = r.preview.shapes, x = Math.floor(Math.min(...s.map(a => a.x))), y = Math.floor(Math.min(...s.map(a => a.y)));
+  built = {key: key(p), name, string: r.blueprint, shapes: s, x, y,
+           w: Math.ceil(Math.max(...s.map(a => a.x + a.w))) - x, h: Math.ceil(Math.max(...s.map(a => a.y + a.h))) - y};
+  // Counted from the drawing: a step leaves out the machines fused into its cells.
+  const machines = s.filter(a => a.group === "machine").length;
+  $("made").textContent = nice(name);
+  $("size").textContent = `${built.w} by ${built.h} tiles, ${num(machines)} machines, ${watts(total(r.steps, "watts"))}. Not tested in the game.`;
+  $("copy").textContent = "Copy blueprint"; $("result").hidden = false;
+  canvas.setAttribute("aria-label", `Layout of ${name}, ${built.w} by ${built.h} tiles`);
+  fit();
+}
+
+function fit() {
+  if (!built) return;
+  const w = stage.clientWidth, h = stage.clientHeight, s = Math.min((w - 48) / built.w, (h - 48) / built.h);
+  view = {s, x: (w - built.w * s) / 2, y: (h - built.h * s) / 2}; draw();
+}
+function draw() {
+  const r = devicePixelRatio || 1, w = stage.clientWidth, h = stage.clientHeight, c = canvas.getContext("2d");
+  canvas.width = Math.round(w * r); canvas.height = Math.round(h * r);  // this clears it too
+  if (!view) return;
+  c.scale(r, r);
+  const {s, x, y} = view, step = s < 5 ? 10 : 1;
+  c.strokeStyle = "rgba(255,255,255,.13)"; c.lineWidth = 1; c.beginPath();
+  for (let i = Math.floor(-x / s / step) * step; i * s + x < w; i += step) { const p = Math.round(i * s + x) + .5; c.moveTo(p, 0); c.lineTo(p, h); }
+  for (let i = Math.floor(-y / s / step) * step; i * s + y < h; i += step) { const p = Math.round(i * s + y) + .5; c.moveTo(0, p); c.lineTo(w, p); }
+  c.stroke();
+  for (const a of built.shapes) {
+    const X = (a.x - built.x) * s + x, Y = (a.y - built.y) * s + y;
+    if (X > w || Y > h || X + a.w * s < 0 || Y + a.h * s < 0) continue;
+    c.fillStyle = PAINT[a.group]; c.fillRect(X, Y, Math.max(1, a.w * s), Math.max(1, a.h * s));
+  }
+}
+function zoom(k, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) {
+  if (!view) return;
+  const s = Math.min(60, Math.max(.5, view.s * k)), q = s / view.s;
+  view = {s, x: cx - (cx - view.x) * q, y: cy - (cy - view.y) * q}; draw();
+}
+async function copy() {
+  try { await navigator.clipboard.writeText(built.string); }
+  catch {  // no permission, or an old browser
+    const t = document.createElement("textarea"); t.value = built.string; document.body.append(t); t.select();
+    const ok = document.execCommand("copy"); t.remove(); $("copy").focus();
+    if (!ok) { $("copy").textContent = "Your browser blocked copying"; return; }
+  }
+  $("copy").textContent = "Copied. Paste it in the game";
+}
+
+$("item").onfocus = e => e.target.select();
+$("item").oninput = $("machine").onchange = $("belt").onchange = $("research").onchange = estimate;
+rate.oninput = () => { if (rate.valueAsNumber > 0) $("slide").value = Math.log10(rate.valueAsNumber); estimate(); };
+$("slide").oninput = () => { rate.value = Number((10 ** $("slide").value).toPrecision(2)); estimate(); };
+$("build").onclick = build; $("copy").onclick = copy;
+$("in").onclick = () => zoom(1.4); $("out").onclick = () => zoom(1 / 1.4); $("fit").onclick = fit;
+stage.addEventListener("wheel", e => { e.preventDefault(); const r = stage.getBoundingClientRect(); zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left, e.clientY - r.top); }, {passive: false});
+stage.addEventListener("pointerdown", e => { if (view && !e.target.closest("button")) { drag = {x: e.clientX - view.x, y: e.clientY - view.y}; stage.setPointerCapture(e.pointerId); } });
+stage.addEventListener("pointermove", e => { if (drag) { view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; draw(); } });
+for (const t of ["pointerup", "pointercancel"]) stage.addEventListener(t, () => drag = null);
+new ResizeObserver(fit).observe(stage);
+
+call("/api/items").then(names => {
+  known = new Set(names);
+  $("items").replaceChildren(...names.map(n => new Option("", nice(n))));
+  estimate();
+}).catch(e => refuse(e.message));
+}
+</script>
+</body>
+</html>
