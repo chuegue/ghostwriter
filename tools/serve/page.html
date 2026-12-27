@@ -45,6 +45,7 @@ li i{grid-column:1/-1;height:4px;background:var(--field);border-radius:2px;min-w
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .stale canvas{opacity:.35}
 .note{position:absolute;inset:auto 0 24px;margin:auto;width:max-content;max-width:86%;background:var(--deep);padding:10px 16px;border-radius:4px;font-weight:600;text-align:center;overflow-wrap:anywhere}
+.tip{position:absolute;top:14px;left:14px;margin:0;max-width:calc(100% - 200px);background:var(--deep);padding:8px 12px;border-radius:4px;font-size:14px;pointer-events:none}
 .zoom{position:absolute;top:14px;right:14px;display:flex;gap:6px}
 .zoom button{min-width:44px;background:var(--deep);color:#fff;border:0;border-radius:4px;font-weight:700;padding:0 12px}
 .result{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px;padding:16px 20px;background:var(--deep)}
@@ -101,6 +102,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
   <section class="field" id="field" aria-label="Layout">
     <div class="stage" id="stage"><canvas id="canvas" role="img" aria-label="No layout yet"></canvas>
       <p class="note" id="note" role="status">Pick an item and a rate, then build it to see the layout.</p>
+      <p class="tip" id="tip" hidden></p>
       <div class="zoom"><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button id="fit">Fit</button></div>
     </div>
     <div class="result" id="result" hidden><p><b id="made"></b><span id="size"></span></p><button class="go" id="copy">Copy blueprint</button></div>
@@ -117,7 +119,7 @@ const total = (steps, key) => steps.reduce((t, s) => t + s[key], 0);
 const PAINT = {belt: "#ffd23f", machine: "#ffffff", inserter: "#7fe0b0", power: "#9cc4ef", other: "#9fd4ff", storage: "#d6b98c", combinator: "#c9b6ff", rail: "#c5d0da"};
 const token = document.querySelector("meta[name=ghostwriter-token]").content, client = String(Math.random());
 const canvas = $("canvas"), stage = $("stage"), rate = $("rate");
-let known = new Set(), asked = 0, built = null, job = null, view = null, drag = null;
+let known = new Set(), asked = 0, built = null, job = null, view = null, drag = null, over;
 
 const params = () => ({item: slug($("item").value), rate: rate.valueAsNumber, machine: $("machine").value,
                        belt: $("belt").value, research: $("research").value});
@@ -216,11 +218,13 @@ function show(r, p, name) {
            w: Math.ceil(Math.max(...s.map(a => a.x + a.w))) - x, h: Math.ceil(Math.max(...s.map(a => a.y + a.h))) - y};
   // Counted from the drawing: a step leaves out the machines fused into its cells.
   const machines = s.filter(a => a.group === "machine").length;
+  built.makes = {};
+  for (const a of s) if (a.recipe) built.makes[a.recipe] = (built.makes[a.recipe] || 0) + 1;
   $("made").textContent = nice(name);
   $("size").textContent = `${built.w} by ${built.h} tiles, ${num(machines)} machines, ${watts(total(r.steps, "watts"))}. Not tested in the game.`;
   $("copy").textContent = "Copy blueprint"; $("result").hidden = false;
-  canvas.setAttribute("aria-label", `Layout of ${name}, ${built.w} by ${built.h} tiles`);
-  fit();
+  canvas.setAttribute("aria-label", `Layout of ${name}, ${built.w} by ${built.h} tiles. Machines: ${Object.entries(built.makes).map(([r, n]) => `${n} making ${nice(r).toLowerCase()}`).join(", ")}`);
+  point(); fit();
 }
 
 function fit() {
@@ -241,8 +245,32 @@ function draw() {
   for (const a of built.shapes) {
     const X = (a.x - built.x) * s + x, Y = (a.y - built.y) * s + y;
     if (X > w || Y > h || X + a.w * s < 0 || Y + a.h * s < 0) continue;
+    c.globalAlpha = over && a.recipe !== over ? .3 : 1;
     c.fillStyle = PAINT[a.group]; c.fillRect(X, Y, Math.max(1, a.w * s), Math.max(1, a.h * s));
+    if (a.recipe) label(c, nice(a.recipe).split(" "), X, Y, a.w * s, a.h * s);
   }
+}
+// One word a line, as big as fits; nothing when too small to read.
+function label(c, words, x, y, w, h) {
+  const font = size => c.font = `600 ${size}px system-ui, sans-serif`, tall = (h - 6) / words.length / 1.15;
+  if (tall < 8) return;  // before measuring, which is slow on a big layout
+  font(10);
+  const size = Math.min(16, tall, 10 * (w - 6) / Math.max(...words.map(t => c.measureText(t).width)));
+  if (size < 8) return;
+  font(size); c.fillStyle = "#0d2f57"; c.textAlign = "center"; c.textBaseline = "middle";
+  words.forEach((t, i) => c.fillText(t, x + w / 2, y + h / 2 + (i - (words.length - 1) / 2) * size * 1.15));
+}
+// Names the machine under the pointer and keeps every other one that makes the same thing lit.
+function point(e) {
+  if (!built) return;
+  if (e?.target.closest("button")) e = null;
+  const box = stage.getBoundingClientRect();
+  const x = e && (e.clientX - box.left - view.x) / view.s + built.x, y = e && (e.clientY - box.top - view.y) / view.s + built.y;
+  const found = e && built.shapes.find(a => a.recipe && x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h)?.recipe;
+  const n = built.makes[found];
+  $("tip").textContent = found ? `${nice(found)}: ${n} machine${n > 1 ? "s" : ""}` : "Point at a machine to see what it makes";
+  $("tip").hidden = false;
+  if (found !== over) { over = found; if (view) draw(); }
 }
 function zoom(k, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) {
   if (!view) return;
@@ -266,8 +294,11 @@ $("slide").oninput = () => { rate.value = Number((10 ** $("slide").value).toPrec
 $("build").onclick = build; $("copy").onclick = copy;
 $("in").onclick = () => zoom(1.4); $("out").onclick = () => zoom(1 / 1.4); $("fit").onclick = fit;
 stage.addEventListener("wheel", e => { e.preventDefault(); const r = stage.getBoundingClientRect(); zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left, e.clientY - r.top); }, {passive: false});
-stage.addEventListener("pointerdown", e => { if (view && !e.target.closest("button")) { drag = {x: e.clientX - view.x, y: e.clientY - view.y}; stage.setPointerCapture(e.pointerId); } });
-stage.addEventListener("pointermove", e => { if (drag) { view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; draw(); } });
+stage.addEventListener("pointerdown", e => { if (view && !e.target.closest("button")) { drag = {x: e.clientX - view.x, y: e.clientY - view.y, from: e}; stage.setPointerCapture(e.pointerId); } });
+stage.addEventListener("pointermove", e => { if (drag) { view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; draw(); } else if (e.pointerType !== "touch") point(e); });
+// A tap names a machine; a drag to look around keeps the one already lit.
+stage.addEventListener("pointerup", e => { if (drag && Math.hypot(e.clientX - drag.from.clientX, e.clientY - drag.from.clientY) < 8) point(e); });
+stage.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") point(); });  // a tap leaves at once: keep its answer
 for (const t of ["pointerup", "pointercancel"]) stage.addEventListener(t, () => drag = null);
 new ResizeObserver(fit).observe(stage);
 

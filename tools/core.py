@@ -272,8 +272,17 @@ def run_build(name: str, params: dict, validate: bool, phase: Callable[[str], No
     return {"generator": name, "params": params, "blueprint": encode(g.data), "problems": g.problems,
             "summary": err.getvalue().splitlines(), "steps": None if steps is None else [step_json(s) for s in steps],
             "power": None if steps is None else production.power_lines(steps), "check": check,
-            "preview": preview(g.data) if "blueprint" in g.data else None,
+            "preview": _drawing(g.data) if "blueprint" in g.data else None,
             "_items": g.items, "_tested": g.tested}
+
+
+def _drawing(data: dict) -> dict:
+    """The layout's shapes, each machine with the recipe it runs."""
+    drawing = preview(data)
+    for shape, entity in zip(drawing["shapes"], data["blueprint"]["entities"], strict=True):
+        if "recipe" in entity:
+            shape["recipe"] = entity["recipe"]
+    return drawing
 
 
 def run_validate(items: list | None = None, entry: str | None = None) -> dict:
