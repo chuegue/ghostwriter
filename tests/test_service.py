@@ -916,6 +916,8 @@ class Builds(unittest.TestCase):
         shapes = job["result"]["preview"]["shapes"]
         self.assertEqual([s["name"] for s in shapes], [e["name"] for e in built])
         self.assertIn("machine", {s["group"] for s in shapes})
+        self.assertEqual([s.get("recipe") for s in shapes], [e.get("recipe") for e in built])
+        self.assertEqual({s["recipe"] for s in shapes if s["group"] == "machine"}, {"iron-gear-wheel"})
 
     def test_a_book_has_no_layout_to_draw(self):
         job = wait(self.jobs, self.jobs.build("production", {"item": "iron-gear-wheel", "rate": 1}))
