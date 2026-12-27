@@ -252,9 +252,10 @@ function draw() {
 }
 // One word a line, as big as fits; nothing when too small to read.
 function label(c, words, x, y, w, h) {
-  const font = size => c.font = `600 ${size}px system-ui, sans-serif`;
+  const font = size => c.font = `600 ${size}px system-ui, sans-serif`, tall = (h - 6) / words.length / 1.15;
+  if (tall < 8) return;  // before measuring, which is slow on a big layout
   font(10);
-  const size = Math.min(16, 10 * (w - 6) / Math.max(...words.map(t => c.measureText(t).width)), (h - 6) / words.length / 1.15);
+  const size = Math.min(16, tall, 10 * (w - 6) / Math.max(...words.map(t => c.measureText(t).width)));
   if (size < 8) return;
   font(size); c.fillStyle = "#0d2f57"; c.textAlign = "center"; c.textBaseline = "middle";
   words.forEach((t, i) => c.fillText(t, x + w / 2, y + h / 2 + (i - (words.length - 1) / 2) * size * 1.15));
@@ -262,6 +263,7 @@ function label(c, words, x, y, w, h) {
 // Names the machine under the pointer and keeps every other one that makes the same thing lit.
 function point(e) {
   if (!built) return;
+  if (e?.target.closest("button")) e = null;
   const box = stage.getBoundingClientRect();
   const x = e && (e.clientX - box.left - view.x) / view.s + built.x, y = e && (e.clientY - box.top - view.y) / view.s + built.y;
   const found = e && built.shapes.find(a => a.recipe && x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h)?.recipe;
@@ -292,8 +294,10 @@ $("slide").oninput = () => { rate.value = Number((10 ** $("slide").value).toPrec
 $("build").onclick = build; $("copy").onclick = copy;
 $("in").onclick = () => zoom(1.4); $("out").onclick = () => zoom(1 / 1.4); $("fit").onclick = fit;
 stage.addEventListener("wheel", e => { e.preventDefault(); const r = stage.getBoundingClientRect(); zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left, e.clientY - r.top); }, {passive: false});
-stage.addEventListener("pointerdown", e => { if (view && !e.target.closest("button")) { drag = {x: e.clientX - view.x, y: e.clientY - view.y}; stage.setPointerCapture(e.pointerId); point(e); } });
-stage.addEventListener("pointermove", e => { if (drag) { view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; draw(); } else point(e); });
+stage.addEventListener("pointerdown", e => { if (view && !e.target.closest("button")) { drag = {x: e.clientX - view.x, y: e.clientY - view.y, from: e}; stage.setPointerCapture(e.pointerId); } });
+stage.addEventListener("pointermove", e => { if (drag) { view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; draw(); } else if (e.pointerType !== "touch") point(e); });
+// A tap names a machine; a drag to look around keeps the one already lit.
+stage.addEventListener("pointerup", e => { if (drag && Math.hypot(e.clientX - drag.from.clientX, e.clientY - drag.from.clientY) < 8) point(e); });
 stage.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") point(); });  // a tap leaves at once: keep its answer
 for (const t of ["pointerup", "pointercancel"]) stage.addEventListener(t, () => drag = null);
 new ResizeObserver(fit).observe(stage);
