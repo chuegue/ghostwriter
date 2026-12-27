@@ -19,6 +19,7 @@ from tools.check import check
 from tools.codec import decode, encode, read_input
 from tools.factorio import locate
 from tools.library import load_book
+from tools.site import preview
 from validator.circuit import run_circuit_tests
 from validator.flow import run_flow_tests
 from validator.server import Server
@@ -271,6 +272,7 @@ def run_build(name: str, params: dict, validate: bool, phase: Callable[[str], No
     return {"generator": name, "params": params, "blueprint": encode(g.data), "problems": g.problems,
             "summary": err.getvalue().splitlines(), "steps": None if steps is None else [step_json(s) for s in steps],
             "power": None if steps is None else production.power_lines(steps), "check": check,
+            "preview": preview(g.data) if "blueprint" in g.data else None,
             "_items": g.items, "_tested": g.tested}
 
 

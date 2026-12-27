@@ -3,6 +3,7 @@ import asyncio
 import hmac
 import json
 import secrets
+from pathlib import Path
 from typing import Any
 
 import anyio.to_thread
@@ -16,6 +17,9 @@ from tools import core
 from tools.serve import config
 from tools.serve.estimates import Estimator, Superseded
 from tools.serve.jobs import Jobs
+
+
+PAGE = Path(__file__).with_name("page.html")
 
 
 class Service:
@@ -100,9 +104,7 @@ def make_app(service: Service, port: int):
 
     @mcp.custom_route("/", methods=["GET"])
     async def page(request):
-        # shortcut: a stub page until the UI project replaces it.
-        return HTMLResponse(f'<!DOCTYPE html><html><head><meta name="ghostwriter-token" content="{service.token}">'
-                            '<title>ghostwriter</title></head><body>ghostwriter service</body></html>')
+        return HTMLResponse(PAGE.read_text(encoding="utf-8").replace("GHOSTWRITER_TOKEN", service.token))
 
     @mcp.custom_route("/api/items", methods=["GET"])
     async def items(request):
@@ -215,7 +217,9 @@ def make_app(service: Service, port: int):
     @mcp.tool()
     async def job(id: str) -> dict[str, Any]:
         """The state of a build, validation or observe job, with its result once done."""
-        return await tool_call(service.jobs.get, id)
+        answer = await tool_call(service.jobs.get, id)
+        (answer["result"] or {}).pop("preview", None)  # thousands of rectangles, for the page to draw
+        return answer
 
     @mcp.tool()
     async def cancel(id: str) -> dict[str, Any]:

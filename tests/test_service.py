@@ -28,7 +28,7 @@ from tools.serve.app import Service, make_app, require_token
 from tools.serve.jobs import Jobs
 from tools.serve.worker import BuildWorker
 from validator.server import _free_port
-from tools.codec import encode
+from tools.codec import decode, encode
 from validator.validate import Report
 from tests import test_tools  # the module, so its TestCases aren't collected here too
 
@@ -405,7 +405,12 @@ class Http(unittest.TestCase):
                 self.assertEqual(request(self.port, "POST", "/mcp", {}, headers={"Origin": origin})[0], 403)
 
     def test_the_page_carries_the_token(self):
-        self.assertIn(self.service.token, request(self.port, "GET", "/")[1])
+        page = request(self.port, "GET", "/")[1]
+        self.assertIn(f'<meta name="ghostwriter-token" content="{self.service.token}">', page)
+        self.assertNotIn("GHOSTWRITER_TOKEN", page)
+
+    def test_the_page_loads_nothing_from_elsewhere(self):
+        self.assertNotRegex(request(self.port, "GET", "/")[1], r"src=|href=|@import|https?://")
 
     def test_the_token_is_required_where_asked(self):
         def req(headers):
@@ -553,6 +558,13 @@ class Mcp(unittest.TestCase):
         self.assertEqual(job["state"], "done")
         self.assertEqual(self.call("job", id=id)["structuredContent"]["state"], "done")
         self.assertEqual(self.call("cancel", id=id)["structuredContent"]["state"], "done")
+
+    def test_a_job_leaves_the_drawing_out_for_an_ai(self):
+        id = self.call("build", generator="smelting_column", params={"furnace": "electric-furnace"})["structuredContent"]["job"]
+        self.assertTrue(wait(self.service.jobs, id)["result"]["preview"]["shapes"])
+        got = self.call("job", id=id)["structuredContent"]["result"]
+        self.assertTrue(got["blueprint"])
+        self.assertNotIn("preview", got)
 
     def test_a_queued_job_is_cancelled_through_mcp(self):
         id = self.call("build", generator="production", params={"item": "iron-gear-wheel", "rate": 3})["structuredContent"]["job"]
@@ -897,6 +909,17 @@ class Builds(unittest.TestCase):
         self.assertTrue(any(l.startswith("production power:") for l in r["summary"]))
         self.assertEqual(r["power"], production.power_lines(production.solve("iron-gear-wheel", 1)[0]))
         self.assertNotIn("_items", r)
+
+    def test_a_build_job_gives_the_layout_to_draw(self):
+        job = wait(self.jobs, self.jobs.build("factory", {"item": "iron-gear-wheel", "rate": 1, "layout": "bus"}))
+        built = decode(job["result"]["blueprint"])["blueprint"]["entities"]
+        shapes = job["result"]["preview"]["shapes"]
+        self.assertEqual([s["name"] for s in shapes], [e["name"] for e in built])
+        self.assertIn("machine", {s["group"] for s in shapes})
+
+    def test_a_book_has_no_layout_to_draw(self):
+        job = wait(self.jobs, self.jobs.build("production", {"item": "iron-gear-wheel", "rate": 1}))
+        self.assertIsNone(job["result"]["preview"])
 
     def test_asking_again_returns_the_remembered_build(self):
         first = wait(self.jobs, self.jobs.build("production", {"item": "iron-gear-wheel", "rate": 1}))
