@@ -191,7 +191,7 @@ async function build() {
   const p = params(), name = `${nice(p.item).toLowerCase()} at ${num(p.rate)} per second`, start = Date.now();
   if (problem(p)) return refuse(problem(p));
   job = {}; $("build").disabled = true;
-  const tick = () => say(`Laying out ${name}. ${Math.round((Date.now() - start) / 1000)} s so far; big factories take a minute or more.`);
+  const tick = state => say(state === "queued" ? `Waiting for an earlier build to finish before ${name}.` : `Laying out ${name}. ${Math.round((Date.now() - start) / 1000)} s so far; big factories take a minute or more.`);
   tick();
   if (innerWidth <= 820) $("field").scrollIntoView();
   let ended;
@@ -200,7 +200,7 @@ async function build() {
     $("build").textContent = "Stop building"; $("build").disabled = false;
     let j;
     while (["queued", "running"].includes((j = await call(`/api/jobs/${job.id}`)).state)) {
-      tick();
+      tick(j.state);
       await new Promise(done => setTimeout(done, 400));
     }
     if (j.state === "done") show(j.result, p, name);
@@ -246,7 +246,7 @@ function draw() {
 }
 function zoom(k, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) {
   if (!view) return;
-  const s = Math.min(60, Math.max(.5, view.s * k)), q = s / view.s;
+  const s = Math.min(60, Math.max(Math.min(.5, view.s), view.s * k)), q = s / view.s;
   view = {s, x: cx - (cx - view.x) * q, y: cy - (cy - view.y) * q}; draw();
 }
 async function copy() {
@@ -275,7 +275,7 @@ call("/api/items").then(names => {
   known = new Set(names);
   $("items").replaceChildren(...names.map(n => new Option("", nice(n))));
   estimate();
-}).catch(e => refuse(e.message));
+}).catch(e => refuse(e.message + " Then reload this page."));
 }
 </script>
 </body>
